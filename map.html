@@ -1,0 +1,278 @@
+<!-- Atmos air quality, wildfire smoke and UV map. Paste this whole block into a page or a Custom Liquid section.
+     Settings on the div below:
+       data-src      optional: folder URL that holds air_public.json, zip_index.json and states.json (live mode); leave empty to use the data built into this file
+       data-air-url  optional: link for the air products button (for example /collections/air)
+       data-uv-url   optional: link for the UV products button (for example /collections/uv)
+       data-view     optional: "air" (default) or "uv" to open on that view -->
+<div id="atmos-map" class="amap" data-src="" data-air-url="" data-uv-url="" data-view="air">
+  <style>
+    .amap { --amap-fg: #1d2329; --amap-muted: #5d6873; --amap-line: #dfe3e7; --amap-panel: #f5f7f8; --amap-bg: #ffffff; --amap-accent: #1f6f8b;
+      font-family: inherit; color: var(--amap-fg); background: var(--amap-bg); border: 1px solid var(--amap-line); border-radius: 12px; padding: 16px; max-width: 1100px; margin: 0 auto; box-sizing: border-box; }
+    .amap *, .amap *::before, .amap *::after { box-sizing: border-box; }
+    .amap [hidden] { display: none !important; }
+    .amap h2 { font-size: 1.35rem; line-height: 1.25; margin: 0 0 4px; font-weight: 700; }
+    .amap p { margin: 0; }
+    .amap .amap-sub { color: var(--amap-muted); font-size: .92rem; margin-bottom: 12px; }
+    .amap .amap-tabs { display: flex; gap: 6px; margin-bottom: 12px; flex-wrap: wrap; }
+    .amap .amap-tab { font: inherit; font-size: .92rem; border: 1px solid var(--amap-line); background: var(--amap-panel); color: var(--amap-fg); border-radius: 999px; padding: 6px 14px; cursor: pointer; }
+    .amap .amap-tab[aria-selected="true"] { background: var(--amap-fg); color: var(--amap-bg); border-color: var(--amap-fg); }
+    .amap .amap-zip { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
+    .amap .amap-zip label { font-weight: 600; font-size: .95rem; }
+    .amap .amap-zip input { font: inherit; font-size: 1rem; padding: 8px 10px; border: 1px solid #b9c1c8; border-radius: 8px; width: 8.5em; }
+    .amap .amap-zip button, .amap .amap-cta { font: inherit; font-size: .95rem; padding: 8px 14px; border-radius: 8px; border: 0; background: var(--amap-accent); color: #fff; cursor: pointer; text-decoration: none; display: inline-block; }
+    .amap .amap-zip .amap-msg { color: var(--amap-muted); font-size: .9rem; }
+    .amap .amap-grid { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr) minmax(240px, 320px); }
+    @media (max-width: 760px) { .amap .amap-grid { grid-template-columns: minmax(0, 1fr); } }
+    .amap .amap-mapbox { position: relative; border: 1px solid var(--amap-line); border-radius: 10px; background: #eef3f6; overflow: hidden; min-height: 200px; }
+    .amap svg { display: block; width: 100%; height: auto; }
+    .amap .amap-state { fill: #ffffff; stroke: #c9d1d8; stroke-width: .6; }
+    .amap .amap-smoke { fill: #7b7b7b; stroke: none; pointer-events: none; }
+    .amap .amap-dot { stroke: #333; stroke-width: .5; cursor: pointer; }
+    .amap .amap-dot.is-sel { stroke: #000; stroke-width: 2.5; }
+    .amap .amap-fire { fill: #d4380d; stroke: #fff; stroke-width: .6; cursor: pointer; }
+    .amap .amap-tip { position: absolute; pointer-events: none; background: #fff; border: 1px solid #cfd6dc; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,.15); padding: 6px 8px; font-size: .82rem; max-width: 240px; z-index: 2; }
+    .amap .amap-card { border: 1px solid var(--amap-line); border-radius: 10px; padding: 14px; background: var(--amap-panel); display: grid; gap: 8px; align-content: start; font-size: .92rem; }
+    .amap .amap-card h3 { margin: 0; font-size: 1.05rem; }
+    .amap .amap-big { display: flex; align-items: center; gap: 10px; }
+    .amap .amap-badge { min-width: 3.2em; text-align: center; font-weight: 700; font-size: 1.4rem; border-radius: 8px; padding: 6px 8px; }
+    .amap .amap-cat { font-weight: 700; }
+    .amap .amap-muted { color: var(--amap-muted); font-size: .85rem; }
+    .amap .amap-legend { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; font-size: .82rem; color: var(--amap-muted); }
+    .amap .amap-legend span { display: inline-flex; align-items: center; gap: 4px; }
+    .amap .amap-sw { width: 12px; height: 12px; border-radius: 50%; display: inline-block; border: 1px solid #555; }
+    .amap .amap-tri { width: 0; height: 0; border-left: 6px solid transparent; border-right: 6px solid transparent; border-bottom: 10px solid #d4380d; display: inline-block; }
+    .amap .amap-smk { width: 14px; height: 10px; background: #7b7b7b; opacity: .4; display: inline-block; border-radius: 2px; }
+    .amap table { width: 100%; border-collapse: collapse; font-size: .88rem; margin-top: 6px; }
+    .amap th, .amap td { text-align: left; padding: 5px 6px; border-bottom: 1px solid var(--amap-line); }
+    .amap td.num, .amap th.num { text-align: right; }
+    .amap .amap-foot { margin-top: 12px; font-size: .78rem; color: var(--amap-muted); line-height: 1.45; }
+    .amap .amap-foot a, .amap .amap-card a:not(.amap-cta) { color: var(--amap-accent); }
+  </style>
+
+  <h2 class="amap-title">Air quality and wildfire smoke near you</h2>
+  <p class="amap-sub amap-subtitle">Enter your ZIP code to see the latest reading from the nearest official monitor.</p>
+  <div class="amap-tabs" role="tablist" aria-label="Map view">
+    <button class="amap-tab" type="button" role="tab" data-view="air" aria-selected="true">Air quality</button>
+    <button class="amap-tab" type="button" role="tab" data-view="uv" aria-selected="false">UV index</button>
+  </div>
+  <form class="amap-zip" novalidate>
+    <label for="atmos-map-zip">ZIP code</label>
+    <input id="atmos-map-zip" inputmode="numeric" autocomplete="postal-code" maxlength="5" placeholder="e.g. 55401">
+    <button type="submit">Check</button>
+    <span class="amap-msg" aria-live="polite"></span>
+  </form>
+  <div class="amap-grid">
+    <div class="amap-mapbox"><svg class="amap-svg" role="img" aria-label="Map of the United States"></svg><div class="amap-tip" hidden></div></div>
+    <div class="amap-card" aria-live="polite"><p class="amap-muted">Enter a ZIP code or tap a dot on the map.</p></div>
+  </div>
+  <div class="amap-legend"></div>
+  <div class="amap-fires-box">
+    <h3 style="margin:14px 0 0;font-size:1rem">Largest active wildfires</h3>
+    <table class="amap-fires"><thead><tr><th>Fire</th><th>State</th><th class="num">Acres</th><th class="num">Contained</th><th class="num">Days burning</th></tr></thead><tbody></tbody></table>
+  </div>
+  <p class="amap-foot"></p>
+
+  <!--__INLINE_DATA__-->
+  <script>
+  (function () {
+    var root = document.getElementById('atmos-map');
+    if (!root || root.dataset.ready) return;
+    root.dataset.ready = '1';
+    var $ = function (s) { return root.querySelector(s); };
+    var el = function (tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+    var fmt = function (n) { return Math.round(n).toLocaleString('en-US'); };
+    var SVGNS = 'http://www.w3.org/2000/svg';
+
+    // EPA Air Quality Index categories and colors
+    var AQI = [
+      [50, 'Good', '#00e400', '#000', 'Air quality is satisfactory.'],
+      [100, 'Moderate', '#ffff00', '#000', 'Acceptable. Unusually sensitive people may want to limit long or heavy outdoor exertion.'],
+      [150, 'Unhealthy for sensitive groups', '#ff7e00', '#000', 'People with heart or lung disease, older adults, children and teens may be affected.'],
+      [200, 'Unhealthy', '#ff0000', '#fff', 'Everyone may begin to feel effects; sensitive groups more seriously.'],
+      [300, 'Very unhealthy', '#8f3f97', '#fff', 'Health alert: everyone may be more seriously affected.'],
+      [9999, 'Hazardous', '#7e0023', '#fff', 'Health warning of emergency conditions.']];
+    // EPA / WHO UV Index categories and colors
+    var UV = [
+      [2, 'Low', '#289500', '#fff', 'Minimal protection needed for most people.'],
+      [5, 'Moderate', '#f7e400', '#000', 'Seek shade around midday; wear a hat and sunglasses.'],
+      [7, 'High', '#f85900', '#000', 'Protection needed: shade, hat, sunglasses and covering up around midday.'],
+      [10, 'Very high', '#d8001d', '#fff', 'Extra protection needed; avoid midday sun where you can.'],
+      [99, 'Extreme', '#6b49c8', '#fff', 'Take all precautions; unprotected skin can burn in minutes.']];
+    var catOf = function (table, v) { for (var i = 0; i < table.length; i++) if (v <= table[i][0]) return table[i]; return table[table.length - 1]; };
+    // AQI to PM2.5 (EPA 2024 breakpoints)
+    var BP = [[0, 50, 0, 9], [51, 100, 9.1, 35.4], [101, 150, 35.5, 55.4], [151, 200, 55.5, 125.4], [201, 300, 125.5, 225.4], [301, 500, 225.5, 325.4]];
+    var pmOf = function (a) { for (var i = 0; i < BP.length; i++) { var b = BP[i]; if (a <= b[1]) return Math.round(((a - b[0]) * (b[3] - b[2]) / (b[1] - b[0]) + b[2]) * 10) / 10; } return 325.4; };
+    var aqiOf = function (c) { return c.now != null ? c.now : c.t != null ? c.t : c.y; };
+
+    // Albers equal-area projection with Alaska, Hawaii and Puerto Rico insets
+    var D2R = Math.PI / 180;
+    var conic = function (p1, p2, lon0, lat0) {
+      var s1 = Math.sin(p1 * D2R), n = (s1 + Math.sin(p2 * D2R)) / 2, C = Math.pow(Math.cos(p1 * D2R), 2) + 2 * n * s1;
+      var r0 = Math.sqrt(C - 2 * n * Math.sin(lat0 * D2R)) / n;
+      return function (lon, lat) { var r = Math.sqrt(C - 2 * n * Math.sin(lat * D2R)) / n, t = n * (lon - lon0) * D2R; return [r * Math.sin(t), r * Math.cos(t) - r0]; };
+    };
+    var RAW = { L48: conic(29.5, 45.5, -96, 37.5), AK: conic(55, 65, -154, 50), HI: conic(8, 18, -157, 3), PR: conic(8, 18, -66, 18) };
+    var fix = function (lon) { return lon > 0 ? lon - 360 : lon; };
+    var regionOf = function (lon, lat) { if (lat >= 51 && (lon < -129 || lon > 170)) return 'AK'; if (lat < 23.5 && lon < -150) return 'HI'; if (lat < 19.2 && lon > -68.5 && lon < -64) return 'PR'; return 'L48'; };
+    var W = 960, proj = null, H = 600;
+    function makeProjection(states) {
+      var bounds = {};
+      states.forEach(function (s) {
+        var reg = (s.state === 'AK' || s.state === 'HI' || s.state === 'PR') ? s.state : 'L48';
+        var b = bounds[reg] || (bounds[reg] = [Infinity, Infinity, -Infinity, -Infinity]);
+        s.rings.forEach(function (ring) { ring.forEach(function (p) { var q = RAW[reg](fix(p[0]), p[1]); b[0] = Math.min(b[0], q[0]); b[1] = Math.min(b[1], q[1]); b[2] = Math.max(b[2], q[0]); b[3] = Math.max(b[3], q[1]); }); });
+      });
+      var pad = 8, w = W - 2 * pad, b48 = bounds.L48, k48 = w / (b48[2] - b48[0]), h48 = (b48[3] - b48[1]) * k48;
+      var place = { L48: { k: k48, x: pad - b48[0] * k48, y: pad - b48[1] * k48 } };
+      [['AK', 0.2, 0], ['HI', 0.11, 0.22], ['PR', 0.045, 0.9]].forEach(function (a) {
+        var b = bounds[a[0]]; if (!b) return; var k = (w * a[1]) / (b[2] - b[0]);
+        place[a[0]] = { k: k, x: pad + a[2] * w - b[0] * k, y: pad + h48 - (b[3] - b[1]) * k - b[1] * k };
+      });
+      H = Math.round(h48 + 2 * pad);
+      return function (lon, lat, reg) { reg = reg || regionOf(fix(lon), lat); var p = place[reg] || place.L48, q = RAW[reg](fix(lon), lat); return [q[0] * p.k + p.x, q[1] * p.k + p.y]; };
+    }
+    var path = function (rings, reg) { return rings.map(function (ring) { return 'M' + ring.map(function (p) { var q = proj(p[0], p[1], reg); return q[0].toFixed(1) + ',' + q[1].toFixed(1); }).join('L') + 'Z'; }).join(''); };
+    var svgEl = function (tag, attrs) { var e = document.createElementNS(SVGNS, tag); for (var k in attrs) e.setAttribute(k, attrs[k]); return e; };
+
+    var D = null, ZIPS = null, STATES = null, view = root.dataset.view === 'uv' ? 'uv' : 'air', selected = null;
+    var svg = $('.amap-svg'), tip = $('.amap-tip'), card = $('.amap-card'), msg = $('.amap-msg');
+    var src = (root.dataset.src || '').replace(/\/?$/, '/');
+    var getJSON = function (name, inline) {
+      if (root.dataset.src) return fetch(src + name, { cache: 'no-cache' }).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); });
+      return Promise.resolve(inline);
+    };
+
+    function showTip(evt, lines) {
+      tip.replaceChildren.apply(tip, lines.map(function (l, i) { var d = el('div', null, l); if (!i) d.style.fontWeight = '700'; return d; }));
+      tip.hidden = false;
+      var box = $('.amap-mapbox').getBoundingClientRect(), x = evt.clientX - box.left, y = evt.clientY - box.top;
+      var left = x + 12, top = y + 12;
+      if (left + tip.offsetWidth > box.width - 4) left = x - tip.offsetWidth - 12;
+      if (top + tip.offsetHeight > box.height - 4) top = y - tip.offsetHeight - 12;
+      tip.style.left = Math.max(4, left) + 'px'; tip.style.top = Math.max(4, top) + 'px';
+    }
+    var hideTip = function () { tip.hidden = true; };
+
+    function draw() {
+      svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+      svg.replaceChildren();
+      var gS = svgEl('g', {}); svg.appendChild(gS);
+      STATES.forEach(function (s) { gS.appendChild(svgEl('path', { 'class': 'amap-state', d: path(s.rings, (s.state === 'AK' || s.state === 'HI' || s.state === 'PR') ? s.state : 'L48') })); });
+      if (view === 'air') {
+        var op = { Light: 0.15, Medium: 0.3, Heavy: 0.45 };
+        D.smoke.forEach(function (sm) { if (sm.r && sm.r.length > 2) svg.appendChild(svgEl('path', { 'class': 'amap-smoke', d: path([sm.r]), 'fill-opacity': op[sm.d] || 0.15 })); });
+      }
+      var cities = D.cities.map(function (c, i) { return { c: c, i: i }; }).filter(function (o) { return view === 'air' ? aqiOf(o.c) != null : o.c.uv != null; });
+      cities.sort(function (a, b) { return (view === 'air' ? aqiOf(a.c) - aqiOf(b.c) : a.c.uv - b.c.uv); });
+      cities.forEach(function (o) {
+        var c = o.c, v = view === 'air' ? aqiOf(c) : c.uv, cat = catOf(view === 'air' ? AQI : UV, v), q = proj(c.lo, c.la);
+        var dot = svgEl('circle', { cx: q[0].toFixed(1), cy: q[1].toFixed(1), r: o.i === selected ? 7 : 4.5, fill: cat[2], 'class': 'amap-dot' + (o.i === selected ? ' is-sel' : '') });
+        dot.addEventListener('mousemove', function (e) { showTip(e, [c.n + ', ' + c.s, view === 'air' ? 'AQI ' + v + ' · ' + cat[1] : 'UV ' + v + ' · ' + cat[1]]); });
+        dot.addEventListener('mouseleave', hideTip);
+        dot.addEventListener('click', function () { select(o.i, null); });
+        svg.appendChild(dot);
+      });
+      if (view === 'air') {
+        D.fires.filter(function (f) { return f.ac >= 1000; }).forEach(function (f) {
+          var q = proj(f.lo, f.la), r = Math.max(4, Math.min(12, Math.sqrt(f.ac) / 30));
+          var t = svgEl('path', { 'class': 'amap-fire', d: 'M' + q[0] + ',' + (q[1] - r) + 'L' + (q[0] + r * 0.9) + ',' + (q[1] + r * 0.7) + 'L' + (q[0] - r * 0.9) + ',' + (q[1] + r * 0.7) + 'Z' });
+          t.addEventListener('mousemove', function (e) { showTip(e, [f.n + ' fire' + (f.s ? ', ' + f.s : ''), fmt(f.ac) + ' acres' + (f.c != null ? ' · ' + f.c + '% contained' : ''), f.d != null ? 'Burning ' + f.d + ' days' : '']); });
+          t.addEventListener('mouseleave', hideTip);
+          svg.appendChild(t);
+        });
+      }
+      var sel = svg.querySelector('.is-sel'); if (sel) svg.appendChild(sel);
+      drawLegend();
+    }
+
+    function drawLegend() {
+      var lg = $('.amap-legend'); lg.replaceChildren();
+      (view === 'air' ? AQI : UV).forEach(function (c) { var s = el('span'); var sw = el('i', 'amap-sw'); sw.style.background = c[2]; s.append(sw, document.createTextNode(c[1])); lg.appendChild(s); });
+      if (view === 'air') {
+        var f = el('span'); f.append(el('i', 'amap-tri'), document.createTextNode('Active wildfire (1,000+ acres)')); lg.appendChild(f);
+        var s2 = el('span'); s2.append(el('i', 'amap-smk'), document.createTextNode('Smoke seen by satellite')); lg.appendChild(s2);
+      }
+    }
+
+    function select(i, dist) {
+      selected = i; draw();
+      var c = D.cities[i]; card.replaceChildren();
+      card.appendChild(el('h3', null, c.n + ', ' + c.s));
+      if (dist != null) card.appendChild(el('p', 'amap-muted', 'Nearest monitoring area, about ' + dist + (dist === 1 ? ' mile' : ' miles') + ' from your ZIP code.'));
+      if (view === 'air') {
+        var a = aqiOf(c);
+        if (a == null) { card.appendChild(el('p', null, 'No current air quality reading for this area.')); }
+        else {
+          var cat = catOf(AQI, a), big = el('div', 'amap-big'), b = el('span', 'amap-badge', String(a));
+          b.style.background = cat[2]; b.style.color = cat[3];
+          var t = el('div'); t.append(el('div', 'amap-cat', cat[1]), el('div', 'amap-muted', (c.now != null ? 'Air Quality Index now' : 'Air Quality Index forecast') + ' · PM2.5 about ' + pmOf(a) + ' µg/m³'));
+          big.append(b, t); card.append(big, el('p', null, cat[4]));
+          if (c.tm != null) card.appendChild(el('p', 'amap-muted', 'Tomorrow’s forecast: AQI ' + c.tm + ' (' + catOf(AQI, c.tm)[1] + ')'));
+        }
+        if (c.sm === 'Heavy' || c.sm === 'Medium') card.appendChild(el('p', null, 'Satellites show ' + c.sm.toLowerCase() + ' smoke over this area today.'));
+        if (c.fire) card.appendChild(el('p', null, 'Nearby wildfire: ' + c.fire.replace(/;.*$/, '')));
+        addCta(root.dataset.airUrl, 'See air purifiers and filters');
+      } else {
+        if (c.uv == null) card.appendChild(el('p', null, 'No UV forecast for this area today.'));
+        else {
+          var u = catOf(UV, c.uv), bg = el('div', 'amap-big'), bb = el('span', 'amap-badge', String(c.uv));
+          bb.style.background = u[2]; bb.style.color = u[3];
+          var tt = el('div'); tt.append(el('div', 'amap-cat', u[1]), el('div', 'amap-muted', 'Forecast peak UV index today'));
+          bg.append(bb, tt); card.append(bg, el('p', null, u[4]));
+        }
+        addCta(root.dataset.uvUrl, 'See UV protection');
+      }
+      var more = el('p', 'amap-muted'); var link = el('a', null, 'Official reading on AirNow.gov');
+      link.href = 'https://www.airnow.gov/?city=' + encodeURIComponent(c.n.split(/[-\/]/)[0].trim()) + '&state=' + c.s + '&country=USA'; link.target = '_blank'; link.rel = 'noopener';
+      if (view === 'air') { more.appendChild(link); card.appendChild(more); }
+    }
+    function addCta(url, label) { if (!url) return; var a = el('a', 'amap-cta', label); a.href = url; card.appendChild(a); }
+
+    function drawFires() {
+      var tb = $('.amap-fires tbody'); tb.replaceChildren();
+      var list = D.fires.filter(function (f) { return f.c == null || f.c < 100; }).slice(0, 8);
+      if (!list.length) { var tr0 = el('tr'); var td0 = el('td', null, 'No large active wildfires reported.'); td0.colSpan = 5; tr0.appendChild(td0); tb.appendChild(tr0); return; }
+      list.forEach(function (f) {
+        var tr = el('tr');
+        tr.append(el('td', null, f.n), el('td', null, f.s || ''), el('td', 'num', fmt(f.ac)), el('td', 'num', f.c != null ? f.c + '%' : '—'), el('td', 'num', f.d != null ? String(f.d) : '—'));
+        tb.appendChild(tr);
+      });
+    }
+
+    function setView(v) {
+      view = v;
+      root.querySelectorAll('.amap-tab').forEach(function (t) { t.setAttribute('aria-selected', String(t.dataset.view === v)); });
+      $('.amap-title').textContent = v === 'air' ? 'Air quality and wildfire smoke near you' : 'UV index near you';
+      $('.amap-subtitle').textContent = v === 'air' ? 'Enter your ZIP code to see the latest reading from the nearest official monitor.' : 'Enter your ZIP code to see today’s official UV forecast.';
+      $('.amap-fires-box').hidden = v !== 'air';
+      draw();
+      if (selected != null) select(selected, null);
+    }
+    root.querySelectorAll('.amap-tab').forEach(function (t) { t.addEventListener('click', function () { setView(t.dataset.view); }); });
+
+    $('.amap-zip').addEventListener('submit', function (e) {
+      e.preventDefault();
+      var z = ($('#atmos-map-zip').value || '').trim();
+      if (!/^\d{5}$/.test(z)) { msg.textContent = 'Please enter a 5-digit US ZIP code.'; return; }
+      msg.textContent = 'Looking up…';
+      (ZIPS ? Promise.resolve(ZIPS) : getJSON('zip_index.json', window.__AMAP_ZIPS).then(function (j) { ZIPS = j; return j; }))
+        .then(function (zips) {
+          var hit = zips[z];
+          if (!hit) { msg.textContent = 'No official monitor within 75 miles of that ZIP code.'; return; }
+          msg.textContent = ''; select(hit[0], hit[1]);
+        })
+        .catch(function () { msg.textContent = 'The lookup is unavailable right now.'; });
+    });
+
+    Promise.all([getJSON('air_public.json', window.__AMAP_DATA), getJSON('states.json', window.__AMAP_STATES)]).then(function (res) {
+      D = res[0]; STATES = res[1];
+      proj = makeProjection(STATES);
+      var up = new Date(D.updated);
+      $('.amap-foot').textContent = 'Updated ' + (isNaN(up) ? D.updated : up.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })) +
+        '. Sources: U.S. EPA AirNow (air quality), U.S. EPA and National Weather Service (UV forecast), National Interagency Fire Center (wildfires), NOAA Hazard Mapping System (smoke). Readings are preliminary and can change; see AirNow.gov for official information and follow local health guidance.';
+      setView(view);
+      drawFires();
+    }).catch(function () { card.replaceChildren(el('p', null, 'The map could not load right now. Please try again later.')); });
+  })();
+  </script>
+</div>
