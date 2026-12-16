@@ -226,6 +226,7 @@ for ($i = 0; $i -lt $n; $i++) {
 [void]$zb.Append('}')
 [IO.File]::WriteAllText((Join-Path $OutDir 'zip_index.json'), $zb.ToString(), $utf8)
 Copy-Item (Join-Path $repo 'data/states.json') (Join-Path $OutDir 'states.json') -Force
+Copy-Item (Join-Path $repo 'data/places.json') (Join-Path $OutDir 'places.json') -Force   # city list for the map's search
 
 $tpl = [IO.File]::ReadAllText((Join-Path $repo 'template/map.html'))
 $embedSrc = if ($PagesUrl) { $PagesUrl.TrimEnd('/') + '/' } else { 'https://YOUR-ACCOUNT.github.io/atmos-map/' }
