@@ -1,0 +1,18 @@
+{
+  "about": "Journal articles shown under the map. Edit the lists to swap articles; the first three of each are shown. 'fire' is used when a wildfire is within 100 miles.",
+  "air": [
+    ["Do Air Purifiers Work in Apartments? A Toronto Trial in 60 Units Found Big Drops in Fine Particles", "https://journal.atmosprotect.com/2026/11/portable-air-cleaners-apartments.html"],
+    ["What Causes Indoor Air Pollution? York Built Two Test Houses to Find Out", "https://journal.atmosprotect.com/2026/11/york-test-houses-indoor-air.html"],
+    ["Is Wood Smoke Bad for You? Bay Area Fireplaces Make About a Third of Winter Fine-Particle Pollution", "https://journal.atmosprotect.com/2026/11/bay-area-wood-smoke-fireplaces.html"]
+  ],
+  "fire": [
+    ["Does Wildfire Smoke Get Indoors? In 5 New York Schools, Most of It Did", "https://journal.atmosprotect.com/2026/11/wildfire-smoke-indoors-schools.html"],
+    ["Do DIY Air Cleaners Work? Colorado Researchers Will Test Them in 550 Homes", "https://journal.atmosprotect.com/2026/12/do-diy-air-cleaners-work-colorado.html"],
+    ["Wildfire Danger Is Rising Outside Fire Season in the American Southwest, Scientists Warn", "https://journal.atmosprotect.com/2026/10/wildfire-danger-is-rising-outside-fire.html"]
+  ],
+  "uv": [
+    ["Is Sunscreen Enough? Why Australia Teaches Slip, Slop, Slap, Seek, Slide", "https://journal.atmosprotect.com/2026/12/is-sunscreen-enough-why-australia.html"],
+    ["Do You Need Sunscreen on a Cloudy Winter Day? Dermatologists Say Up to 80% of UV Gets Through", "https://journal.atmosprotect.com/2026/12/blog-post_09.html"],
+    ["Do You Need Sunglasses in Winter? Fresh Snow Can Nearly Double Your UV Dose", "https://journal.atmosprotect.com/2026/12/sunglasses-in-winter-snow-uv.html"]
+  ]
+}
