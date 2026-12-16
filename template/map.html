@@ -1,6 +1,6 @@
 <!-- Atmos air quality, wildfire smoke and UV map. Paste this whole block into a page or a Custom Liquid section.
      Settings on the div below:
-       data-src      optional: folder URL that holds air_public.json, zip_index.json, states.json and places.json (live mode); leave empty to use the data built into this file
+       data-src      optional: folder URL that holds air_public.json, zip_index.json, states.json, places.json and articles.json (live mode); leave empty to use the data built into this file
        data-air-url  optional: link for the air products button (for example /collections/air)
        data-uv-url   optional: link for the UV products button (for example /collections/uv)
        data-view     optional: "air" (default) or "uv" to open on that view -->
@@ -64,6 +64,19 @@
     .amap .amap-muted { color: var(--amap-muted); font-size: .85rem; }
     .amap .amap-next { border-top: 1px solid var(--amap-line); padding-top: 10px; }
 
+    .amap .amap-cmp { border-top: 1px solid var(--amap-line); padding-top: 10px; display: grid; gap: 8px; }
+    .amap .amap-cmp div { display: grid; grid-template-columns: 1.5em minmax(0, 1fr); column-gap: 6px; }
+    .amap .amap-cmp i { font-style: normal; font-weight: 700; font-size: 1.1rem; line-height: 1.25; text-align: center; }
+    .amap .amap-cmp .is-better i, .amap .amap-cmp .is-better b { color: #1c6b34; }
+    .amap .amap-cmp .is-worse i, .amap .amap-cmp .is-worse b { color: #a8330b; }
+    .amap .amap-cmp span { grid-column: 2; }
+    .amap .amap-do { margin-top: 20px; border-top: 1px solid var(--amap-line); padding-top: 14px; }
+    .amap .amap-do-grid { display: grid; gap: 14px 28px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); margin-top: 8px; font-size: .92rem; line-height: 1.45; }
+    .amap .amap-do h4 { margin: 0 0 4px; font-size: .95rem; line-height: 1.35; }
+    .amap .amap-do ul { margin: 0; padding: 0 0 0 1.1em; display: grid; gap: 5px; list-style: disc; }
+    .amap .amap-do li { margin: 0; }
+    .amap .amap-do a { color: var(--amap-accent); }
+    .amap .amap-do .amap-muted { margin-top: 10px; }
     .amap .amap-legend { margin-top: 14px; }
     .amap .amap-legend .amap-muted { margin: 2px 0 8px; }
     .amap .amap-scale { display: grid; gap: 4px; }
@@ -129,6 +142,7 @@
     <div class="amap-fires-head"><h3 class="amap-fires-title">Largest active wildfires in the US</h3><button type="button" class="amap-link amap-fires-all" hidden>Show the whole US</button></div>
     <div class="amap-scroll"><table class="amap-fires"><thead></thead><tbody></tbody></table></div>
   </div>
+  <div class="amap-do"><h3 class="amap-do-title">What to do about it</h3><div class="amap-do-grid"></div><p class="amap-muted amap-do-src"></p></div>
   <div class="amap-about"><h3>About this data</h3><p class="amap-official"></p><p class="amap-foot"></p></div>
 
   <!--__INLINE_DATA__-->
@@ -214,7 +228,7 @@
     var path = function (rings, reg) { return rings.map(function (ring) { return 'M' + ring.map(function (p) { var q = proj(p[0], p[1], reg); return q[0].toFixed(2) + ',' + q[1].toFixed(2); }).join('L') + 'Z'; }).join(''); };
     var svgEl = function (tag, attrs) { var e = document.createElementNS(SVGNS, tag); for (var k in attrs) e.setAttribute(k, attrs[k]); return e; };
 
-    var D = null, ZIPS = null, STATES = null, PLACES = [], view = root.dataset.view === 'uv' ? 'uv' : 'air', selected = null, selDist = null, selFrom = '', ringOn = false, pop = null;
+    var D = null, ZIPS = null, STATES = null, PLACES = [], ARTICLES = null, view = root.dataset.view === 'uv' ? 'uv' : 'air', selected = null, selDist = null, selFrom = '', ringOn = false, pop = null;
     var svg = $('.amap-svg'), box = $('.amap-mapbox'), tip = $('.amap-tip'), popEl = $('.amap-pop'), card = $('.amap-card'), msg = $('.amap-msg'), input = $('#atmos-map-q');
     var src = (root.dataset.src || '').replace(/\/?$/, '/');
     var getJSON = function (name, inline) {
@@ -443,6 +457,57 @@
       }
     }
 
+    // ---- better or worse than usual ----
+    // now against the last 7 days, and the last 7 days against the same dates a year earlier (µg/m³)
+    function compare(c) {
+      var say = function (p) { return p < 10 ? p.toFixed(1) : String(Math.round(p)); };
+      var line = function (a, b, better, same, worse, detail) {
+        var d = a - b, k = Math.abs(d) < 2 || Math.abs(d) < b * 0.2 ? 'same' : d < 0 ? 'better' : 'worse';
+        var e = el('div', 'is-' + k), w = el('span'); w.append(el('b', null, k === 'same' ? same : k === 'better' ? better : worse), el('br'), el('span', 'amap-muted', detail));
+        var i = el('i', null, k === 'same' ? '≈' : k === 'better' ? '↓' : '↑'); i.setAttribute('aria-hidden', 'true'); e.append(i, w); return e;
+      };
+      var box = el('div', 'amap-cmp');
+      if (c.now != null && c.w != null) { var n = pmOf(c.now); box.appendChild(line(n, c.w, 'Better than the past week', 'About the same as the past week', 'Worse than the past week' + (n <= 9 ? ', but still good' : ''), 'PM2.5 now about ' + say(n) + ', past 7 days averaged ' + say(c.w))); }
+      if (c.w != null && c.ly != null) box.appendChild(line(c.w, c.ly, 'Past week better than this time last year', 'Past week about the same as this time last year', 'Past week worse than this time last year' + (c.w <= 9 ? ', but still good' : ''), 'Averaged ' + say(c.w) + ', against ' + say(c.ly) + ' on the same dates a year ago'));
+      return box.children.length ? box : null;
+    }
+
+    // ---- what to do about it: advice for the reading, and Journal articles ----
+    var TIPS = {
+      high: ['Keep windows and doors closed, and set the heating or cooling system to recirculate.', 'Run a portable air cleaner, or fit a MERV 13 filter if your system can take one.', 'Skip what adds smoke indoors: candles, frying, wood fires, and vacuuming without a HEPA filter.', 'Take it easy outside. If you have to be out for long, wear a well-fitting N95 mask.'],
+      mid: ['Most people can carry on as normal.', 'With asthma, or heart or lung disease, take more breaks outdoors and watch for coughing or shortness of breath.', 'If it keeps rising, close the windows and run an air cleaner.'],
+      low: ['A good time to open the windows and get outside.', 'Use the clear days to get ready for smoke: keep a spare air filter and a few N95 masks at home.'],
+      lowFire: ['The air is fine for now, but smoke can move in quickly when the wind shifts. Check back through the day.', 'Have a spare air filter and a few N95 masks ready at home.'],
+      fire: ['Sign up for local emergency alerts and know your way out. If you are told to leave, go right away.', 'Clear leaves, debris and anything that burns easily within 30 feet of your home.', 'Pick a room you can close off from outside air.', 'Pack medicines, N95 masks and at least 5 days of food.'],
+      sun: ['Use broad-spectrum sunscreen, SPF 15 or higher, 15 minutes before you go out, and again every two hours.', 'Look for shade between 10 a.m. and 4 p.m., when the rays are strongest.', 'Wear a wide-brimmed hat, sunglasses and clothes that cover your skin.'],
+      dim: ['Most people need little protection today.', 'Take sunglasses near snow, sand or water, which reflect the sun’s rays.']
+    };
+    function drawDo() {
+      var grid = $('.amap-do-grid'), air = view === 'air', c = selected != null ? D.cities[selected] : null, v = c ? valueOf(c) : null;
+      var fire = air && c ? near(c).length > 0 : false; grid.replaceChildren();
+      var block = function (title, tips) { var b = el('div'), ul = el('ul'); b.appendChild(el('h4', null, title)); tips.forEach(function (t) { ul.appendChild(el('li', null, t)); }); b.appendChild(ul); grid.appendChild(b); };
+      if (air) {
+        if (v == null) block('When PM2.5 is high (35.5 or more)', TIPS.high);
+        else block('PM2.5 in ' + c.n + ': ' + catOf(AQI, v)[1].toLowerCase(), v > 100 ? TIPS.high : v > 50 ? TIPS.mid : fire ? TIPS.lowFire : TIPS.low);
+        if (!c || fire) block(fire ? 'With a wildfire within ' + RADIUS_MI + ' miles' : 'If a wildfire is near you', TIPS.fire);
+      } else if (v == null) block('When the UV index is 3 or higher', TIPS.sun);
+      else block('UV in ' + c.n + ' today: ' + catOf(UV, v)[1].toLowerCase(), v > 2 ? TIPS.sun : TIPS.dim);
+      var list = ARTICLES && (air ? (fire || v > 100 ? ARTICLES.fire : ARTICLES.air) : ARTICLES.uv);
+      if (list && list.length) {
+        var b = el('div'), ul = el('ul'); b.appendChild(el('h4', null, 'From the Atmos Journal'));
+        list.slice(0, 3).forEach(function (a) {
+          if (!/^https:\/\/([a-z0-9-]+\.)?atmosprotect\.com\//.test(a[1])) return;
+          var li = el('li'), k = el('a', null, a[0]); k.href = a[1] + (a[1].indexOf('?') < 0 ? '?' : '&') + 'utm_source=map&utm_medium=referral&utm_campaign=live-map'; k.target = '_blank'; k.rel = 'noopener'; li.appendChild(k); ul.appendChild(li);
+        });
+        b.appendChild(ul); grid.appendChild(b);
+      }
+      var src = $('.amap-do-src'); src.replaceChildren(document.createTextNode('Based on advice from '));
+      (air ? [['U.S. EPA', 'https://www.epa.gov/emergencies-iaq/wildfires-and-indoor-air-quality-iaq'], ['Ready.gov', 'https://www.ready.gov/wildfires']] : [['U.S. EPA', 'https://www.epa.gov/sunsafety/action-steps-sun-safety']]).forEach(function (s, i) {
+        if (i) src.appendChild(document.createTextNode(' and ')); var a = el('a', null, s[0]); a.href = s[1]; a.target = '_blank'; a.rel = 'noopener'; src.appendChild(a);
+      });
+      src.appendChild(document.createTextNode('. If you have symptoms or a health condition, follow your doctor’s advice.'));
+    }
+
     // ---- city card ----
     var near = function (c) {
       return D.fires.filter(function (f) { return f.c == null || f.c < 100; }).map(function (f) { return { f: f, mi: miles(c.la, c.lo, f.la, f.lo), dir: bearing(c.la, c.lo, f.la, f.lo) }; })
@@ -455,7 +520,7 @@
     }
     function select(i, dist, zoom, from) {
       selected = i; selDist = dist; selFrom = from || ''; ringOn = !!zoom || (ringOn && cam.w < W * 0.995);
-      draw(); drawLegend(); drawCard(); drawFires(); drawOfficial();
+      draw(); drawLegend(); drawCard(); drawFires(); drawOfficial(); drawDo();
       if (zoom && box.clientWidth < 520) closePop(); else openPop({ city: i });   // on a phone the card below the map says the same
       if (zoom) zoomToCity(D.cities[i]);
     }
@@ -473,6 +538,7 @@
         var t = el('div'); t.append(el('div', 'amap-cat', cat[1]), el('p', null, cat[4]));
         if (air) t.appendChild(el('p', 'amap-muted', whenOf(c)));
         card.append(row, t);
+        var cmp = air ? compare(c) : null; if (cmp) card.appendChild(cmp);
       }
       if (air) {
         if (c.tm != null) { var n = el('p', 'amap-next'); n.append(el('b', null, 'Tomorrow’s forecast: '), document.createTextNode(catOf(AQI, c.tm)[1] + ' (PM2.5 ' + catOf(AQI, c.tm)[5] + ' µg/m³, AQI ' + catOf(AQI, c.tm)[6] + ')')); card.appendChild(n); }
@@ -513,7 +579,7 @@
     function clearSelection() {
       selected = null; selDist = null; ringOn = false; closePop(); input.value = ''; msg.replaceChildren();
       card.replaceChildren(el('p', 'amap-muted', 'Search for a city or ZIP code, or tap a dot on the map.'));
-      draw(); drawLegend(); drawFires(); drawOfficial(); flyTo(0, 0, W);
+      draw(); drawLegend(); drawFires(); drawOfficial(); drawDo(); flyTo(0, 0, W);
     }
     $('.amap-fires-all').addEventListener('click', clearSelection);
 
@@ -525,7 +591,7 @@
       $('.amap-subtitle').textContent = v === 'air' ? 'Search your city or ZIP code for the latest reading from the nearest official monitor, and any wildfires within 100 miles.' : 'Search your city or ZIP code for today’s official UV forecast.';
       $('.amap-fires-box').hidden = v !== 'air';
       if (pop && pop.fire && v !== 'air') closePop();
-      draw(); drawLegend(); drawCard(); drawOfficial();
+      draw(); drawLegend(); drawCard(); drawOfficial(); drawDo();
       if (pop) openPop(pop);
     }
     root.querySelectorAll('.amap-tab').forEach(function (t) { t.addEventListener('click', function () { if (D) setView(t.dataset.view); }); });
@@ -607,6 +673,8 @@
       if (hits.length > 8) msg.appendChild(el('span', null, 'Add the state to narrow it down.'));
     });
 
+    // article list; the advice still shows without it
+    getJSON('articles.json', window.__AMAP_ARTICLES).then(function (a) { ARTICLES = a || null; if (D) drawDo(); }).catch(function () { });
     // city list for the search; the map still works without it
     getJSON('places.json', window.__AMAP_PLACES).then(function (p) { PLACES = p || []; addPlaces(); }).catch(function () { });
     var listed = false;
@@ -624,7 +692,7 @@
       addPlaces();
       var up = new Date(D.updated);
       $('.amap-foot').textContent = 'Updated ' + (isNaN(up) ? D.updated : up.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })) +
-        '. PM2.5 amounts are worked out from the official Air Quality Index, so they are approximate. Sources: U.S. EPA AirNow (air quality), U.S. EPA and National Weather Service (UV forecast), National Interagency Fire Center (wildfires), NOAA Hazard Mapping System (smoke). Readings are preliminary and can change; follow local health guidance.';
+        '. PM2.5 amounts are worked out from the official Air Quality Index, so they are approximate. Comparisons use AirNow’s daily averages; a single reading can run above or below the day as a whole. Sources: U.S. EPA AirNow (air quality), U.S. EPA and National Weather Service (UV forecast), National Interagency Fire Center (wildfires), NOAA Hazard Mapping System (smoke). Readings are preliminary and can change; follow local health guidance.';
       setCam(0, 0, W); setView(view); drawFires();
       var wide = box.clientWidth;
       window.addEventListener('resize', function () { if (box.clientWidth === wide) return; wide = box.clientWidth; resize(); drawLegend(); });
