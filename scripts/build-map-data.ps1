@@ -18,6 +18,7 @@ param(
   [string]$PreviousUrl = '',       # where the last published air_public.json lives; defaults to PagesUrl
   [int[]]$UvHoursUtc = @(11, 12, 13),
   [switch]$ForceUv,
+  [switch]$ForceTrend,
   [int]$Threads = 8
 )
 $ErrorActionPreference = 'Stop'
@@ -81,7 +82,7 @@ foreach ($line in ($wc.DownloadString('https://files.airnowtech.org/airnow/today
   if ($r.Count -lt 17 -or $r[11] -ne 'PM2.5' -or $usStates -notcontains $r[8]) { continue }
   $key = "$($r[7])|$($r[8])"
   if (-not $areas.Contains($key)) {
-    $areas[$key] = [pscustomobject]@{ City = $r[7]; State = $r[8]; Lat = [double]::Parse($r[9], $inv); Lon = [double]::Parse($r[10], $inv); Now = $null; Y = $null; T = $null; Tm = $null; Uv = $null; Smoke = 'None'; Fire = '' }
+    $areas[$key] = [pscustomobject]@{ City = $r[7]; State = $r[8]; Lat = [double]::Parse($r[9], $inv); Lon = [double]::Parse($r[10], $inv); Now = $null; Y = $null; T = $null; Tm = $null; Uv = $null; Smoke = 'None'; Fire = ''; W = $null; Ly = $null }
   }
   $a = $areas[$key]
   $aqi = if ($r[12] -match '^\d+$') { [int]$r[12] } elseif ($catFloor.ContainsKey($r[13])) { $catFloor[$r[13]] } else { $null }
@@ -137,6 +138,50 @@ if ($fetchUv) {
   $uvSource = 'reused from the morning run'
 }
 Write-Host "  UV: $uvSource, $(@($list | Where-Object { $null -ne $_.Uv }).Count) cities"
+
+# 3b. Past week and the same week last year (AirNow's archived daily files), worked out once a day ------------
+# W  = average PM2.5 over the last 7 days; Ly = average over the same 7 dates a year earlier (ug/m3, from daily-average AQI).
+# A problem here never stops the map: the comparison is just left out.
+function ConvertTo-Pm([double]$aqi) {
+  foreach ($b in @(@(0, 50, 0.0, 9.0), @(51, 100, 9.1, 35.4), @(101, 150, 35.5, 55.4), @(151, 200, 55.5, 125.4), @(201, 300, 125.5, 225.4), @(301, 500, 225.5, 325.4))) {
+    if ($aqi -le $b[1]) { return ($aqi - $b[0]) * ($b[3] - $b[2]) / ($b[1] - $b[0]) + $b[2] }
+  }
+  return 325.4
+}
+# Daily averages for one date: the archived file of the following day lists them as "yesterday" (type Y, offset -1).
+function Get-DayAverages([datetime]$day) {
+  $f = $day.AddDays(1); $out = @{}
+  $u = "https://files.airnowtech.org/airnow/$($f.ToString('yyyy', $inv))/$($f.ToString('yyyyMMdd', $inv))/reportingarea.dat"
+  try { $txt = $wc.DownloadString($u) } catch { Write-Host "  no archive for $($day.ToString('yyyy-MM-dd'))"; return $null }
+  $want = $day.ToString('MM/dd/yy', $inv)
+  foreach ($line in ($txt -split "`n")) {
+    $r = $line.Trim().Split('|')
+    if ($r.Count -lt 17 -or $r[11] -ne 'PM2.5' -or $r[5] -ne 'Y' -or $r[4] -ne '-1' -or $r[1] -ne $want -or $r[12] -notmatch '^\d+$') { continue }
+    $out["$($r[7])|$($r[8])"] = ConvertTo-Pm ([int]$r[12])
+  }
+  return $out
+}
+function Get-WeekAverage($days, [string]$key) {
+  $v = @($days | Where-Object { $_ -and $_.ContainsKey($key) } | ForEach-Object { $_[$key] })
+  if ($v.Count -lt 4) { return $null }   # too few days to call it a week
+  return [Math]::Round(($v | Measure-Object -Average).Average, 1)
+}
+$usDay = $nowUtc.AddHours(-8).Date; $trendDate = $usDay.ToString('yyyy-MM-dd', $inv); $trendOk = $false
+if ($prev -and "$($prev.trendDate)" -eq $trendDate -and -not ($UvHoursUtc -contains $nowUtc.Hour) -and -not $ForceTrend) {
+  $old = @{}; foreach ($pc in $prev.cities) { $old["$($pc.n)|$($pc.s)"] = $pc }
+  foreach ($a in $list) { $o = $old["$($a.City)|$($a.State)"]; if ($o) { $a.W = $o.w; $a.Ly = $o.ly } }
+  $trendOk = $true; Write-Host 'Past week / last year: reused from an earlier run today'
+} else {
+  Write-Host 'AirNow archive: past week and the same week last year...'
+  try {
+    $yday = @{}; foreach ($a in $list) { if ($null -ne $a.Y) { $yday["$($a.City)|$($a.State)"] = ConvertTo-Pm $a.Y } }
+    $week = @($yday) + @(2..7 | ForEach-Object { Get-DayAverages $usDay.AddDays(-$_) })
+    $last = @(1..7 | ForEach-Object { Get-DayAverages $usDay.AddDays(-$_).AddYears(-1) })
+    foreach ($a in $list) { $k = "$($a.City)|$($a.State)"; $a.W = Get-WeekAverage $week $k; $a.Ly = Get-WeekAverage $last $k }
+    $trendOk = @($week | Where-Object { $_ }).Count -ge 5 -and @($last | Where-Object { $_ }).Count -ge 5
+    Write-Host "  past week: $(@($list | Where-Object { $null -ne $_.W }).Count) cities; last year: $(@($list | Where-Object { $null -ne $_.Ly }).Count) cities"
+  } catch { Write-Host "  comparison skipped: $($_.Exception.Message)" }
+}
 
 # 4. Wildfires (NIFC) ---------------------------------------------------------------------------------
 Write-Host 'NIFC wildfires...'
@@ -195,11 +240,11 @@ foreach ($a in $list) {
 
 # 7. Write the site --------------------------------------------------------------------------------------
 $sb = New-Object Text.StringBuilder
-[void]$sb.Append('{"updated":' + (J ((Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ'))) + ',"smokeDate":' + (J $smokeDate) + ',"uv":' + (J $uvSource) + ',"cities":[')
+[void]$sb.Append('{"updated":' + (J ((Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ'))) + ',"smokeDate":' + (J $smokeDate) + ',"uv":' + (J $uvSource) + ',"trendDate":' + (J $(if ($trendOk) { $trendDate } else { '' })) + ',"cities":[')
 for ($c = 0; $c -lt $list.Count; $c++) {
   $a = $list[$c]; if ($c) { [void]$sb.Append(',') }
   [void]$sb.Append('{"n":' + (J $a.City) + ',"s":' + (J $a.State) + ',"la":' + (J ([Math]::Round($a.Lat, 3))) + ',"lo":' + (J ([Math]::Round($a.Lon, 3))) +
-    ',"now":' + (J $a.Now) + ',"y":' + (J $a.Y) + ',"t":' + (J $a.T) + ',"tm":' + (J $a.Tm) + ',"uv":' + (J $a.Uv) + ',"sm":' + (J $a.Smoke) + ',"fire":' + (J $a.Fire) + '}')
+    ',"now":' + (J $a.Now) + ',"y":' + (J $a.Y) + ',"t":' + (J $a.T) + ',"tm":' + (J $a.Tm) + ',"uv":' + (J $a.Uv) + ',"sm":' + (J $a.Smoke) + ',"fire":' + (J $a.Fire) + ',"w":' + (J $a.W) + ',"ly":' + (J $a.Ly) + '}')
 }
 [void]$sb.Append('],"fires":[')
 $pf = @($fires | Where-Object { $_.Acres -ge 100 } | Sort-Object Acres -Descending)
@@ -227,6 +272,7 @@ for ($i = 0; $i -lt $n; $i++) {
 [IO.File]::WriteAllText((Join-Path $OutDir 'zip_index.json'), $zb.ToString(), $utf8)
 Copy-Item (Join-Path $repo 'data/states.json') (Join-Path $OutDir 'states.json') -Force
 Copy-Item (Join-Path $repo 'data/places.json') (Join-Path $OutDir 'places.json') -Force   # city list for the map's search
+Copy-Item (Join-Path $repo 'data/articles.json') (Join-Path $OutDir 'articles.json') -Force   # Journal articles shown under the map
 
 $tpl = [IO.File]::ReadAllText((Join-Path $repo 'template/map.html'))
 $embedSrc = if ($PagesUrl) { $PagesUrl.TrimEnd('/') + '/' } else { 'https://YOUR-ACCOUNT.github.io/atmos-map/' }
